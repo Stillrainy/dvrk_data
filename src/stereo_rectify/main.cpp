@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Johns Hopkins University
 #include "gst_rectify.hpp"
+#include "gpu_shader.hpp"
 #include "pipeline.hpp"
 #include <dvrk_data/color_adjustment.hpp>
 #include <dvrk_data/calibration/rectification.hpp>
@@ -9,6 +10,7 @@
 #include <dvrk_data/latest_video.hpp>
 #include <dvrk_data/cpu_timestamp_meta.hpp>
 #include <atomic>
+#include <array>
 #include <iostream>
 #include "input_provenance.hpp"
 
@@ -30,6 +32,7 @@ int main(int argc, char **argv) {
     gst_init(nullptr, nullptr);
     RectifyConfig config;
     cv::Size size;
+    std::array<std::string, 2> shaders;
     try {
         config = load_rectify_config(path);
         if (!input.empty()) config.streams.stereo.gst_input = input;
@@ -42,12 +45,18 @@ int main(int argc, char **argv) {
         if ((cfg.original_width || cfg.original_height) &&
             (cfg.original_width != size.width || cfg.original_height != size.height))
             throw std::runtime_error("camera.size does not match the calibration dimensions");
+        if (config.backend == RectifyBackend::Gpu) {
+            shaders[0] = make_gpu_rectify_shader(validation.calibration(), false);
+            shaders[1] = make_gpu_rectify_shader(validation.calibration(), true);
+        }
     } catch (const std::exception &e) { std::cerr << e.what() << '\n'; return 1; }
     rclcpp::init(argc, argv);
     auto node = std::make_shared<rclcpp::Node>("stereo_rectify");
-    if (!register_rectify_element()) { rclcpp::shutdown(); return 1; }
+    const bool gpu = config.backend == RectifyBackend::Gpu;
+    if (!gpu && !register_rectify_element()) { rclcpp::shutdown(); return 1; }
     const auto description = build_rectify_pipeline(config, size);
-    RCLCPP_INFO(node->get_logger(), "CPU rectification %dx%d per eye using %s", size.width, size.height, config.calibration_file.c_str());
+    RCLCPP_INFO(node->get_logger(), "%s rectification %dx%d per eye using %s",
+                gpu ? "OpenGL GPU" : "CPU", size.width, size.height, config.calibration_file.c_str());
     RCLCPP_INFO(node->get_logger(), "Color adjustment: %s", color_file.empty() ? "neutral (no shared file)" : color_file.c_str());
     RCLCPP_INFO(node->get_logger(), "Output: %s", config.streams.stereo.gst_output.empty() ? "disabled" : config.streams.stereo.gst_output.c_str());
     GError *error = nullptr;
@@ -58,9 +67,13 @@ int main(int argc, char **argv) {
         if (pipeline) gst_object_unref(pipeline);
         rclcpp::shutdown(); return 1;
     }
-    for (const auto *eye : {"left_rectify", "right_rectify"}) {
-        auto *element = gst_bin_get_by_name(GST_BIN(pipeline), eye);
-        g_object_set(element, "calibration-file", config.calibration_file.c_str(), nullptr);
+    const std::array<const char *, 2> elements{"left_rectify", "right_rectify"};
+    for (size_t eye = 0; eye < elements.size(); ++eye) {
+        auto *element = gst_bin_get_by_name(GST_BIN(pipeline), elements[eye]);
+        if (gpu)
+            configure_gpu_rectify_shader(element, shaders[eye]);
+        else
+            g_object_set(element, "calibration-file", config.calibration_file.c_str(), nullptr);
         gst_object_unref(element);
     }
     EyeInputState left_input{true}, right_input{false};

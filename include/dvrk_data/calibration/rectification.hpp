@@ -12,6 +12,7 @@ class Rectification {
 public:
     bool load(const std::string &path, std::string &error);
     cv::Size image_size() const { return m_calibration.image_size; }
+    const StereoCalibrationResult &calibration() const { return m_calibration; }
     void remap(const cv::Mat &input, cv::Mat &output, bool right_eye) const;
 private:
     StereoCalibrationResult m_calibration;

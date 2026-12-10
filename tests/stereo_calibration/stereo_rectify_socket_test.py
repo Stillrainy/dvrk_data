@@ -2,13 +2,13 @@
 # Copyright (c) 2026 Johns Hopkins University
 """Exercise the node through real sockets without camera hardware."""
 
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -99,7 +99,7 @@ def receive(node, socket, log_path):
             consumer.set_state(Gst.State.NULL)
 
 
-def run(executable):
+def run(executable, backend):
     Gst.init(None)
     Gst.meta_register_custom("DataCollectionFrameTimestamps", [])
     work = Path(tempfile.mkdtemp(prefix="dvrk-rectify-smoke-"))
@@ -110,6 +110,7 @@ def run(executable):
     config = work / "rectify.json"
     config.write_text(json.dumps({
         "type": "dvrk_data:stereo_rectify@1.0.0",
+        "backend": backend,
         "calibration_file": str(calibration),
         "gst_input": "@" + input_socket, "gst_output": "@" + output_socket,
     }))
@@ -166,4 +167,8 @@ def run(executable):
 
 
 if __name__ == "__main__":
-    run(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable")
+    parser.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")
+    args = parser.parse_args()
+    run(args.executable, args.backend)

@@ -192,7 +192,7 @@ add_executable(test_charuco_detector src/test_charuco_detector/main.cpp)
 target_link_libraries(test_charuco_detector dvrk_stereo_calibration)
 
 add_library(dvrk_rectify_filter STATIC
-  src/stereo_rectify/gst_rectify.cpp src/stereo_rectify/pipeline.cpp)
+  src/stereo_rectify/gst_rectify.cpp src/stereo_rectify/gpu_shader.cpp src/stereo_rectify/pipeline.cpp)
 target_include_directories(dvrk_rectify_filter PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/stereo_rectify)
 target_link_libraries(dvrk_rectify_filter PUBLIC dvrk_stereo_calibration)
 add_executable(stereo_rectify src/stereo_rectify/main.cpp)

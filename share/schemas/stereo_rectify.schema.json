@@ -22,7 +22,7 @@
       "description": "Absolute path or path relative to this JSON file. The imported stereo calibration file format is unchanged."
     },
     "backend": {
-      "const": "cpu",
+      "enum": ["cpu", "gpu"],
       "default": "cpu"
     },
     "gst_input": {
