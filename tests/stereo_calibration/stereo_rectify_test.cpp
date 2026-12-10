@@ -190,9 +190,12 @@ void config_tests(const TemporaryDirectory &temp, const std::string &file) {
     root["calibration_file"]=std::filesystem::path(file).filename().string();
     save(root);
     auto config=load_rectify_config(path.string());
+    check(config.backend==RectifyBackend::Cpu,"CPU must remain the default backend");
     check(config.calibration_file==file,"Calibration paths must resolve relative to the JSON configuration");
     check(config.streams.stereo.gst_input=="@dvrk:stereo_source:stereo" &&
           config.streams.stereo.gst_output=="@dvrk:stereo_rectify:stereo","Incorrect default endpoints");
+    auto gpu=root; gpu["backend"]="gpu"; save(gpu);
+    check(load_rectify_config(path.string()).backend==RectifyBackend::Gpu,"GPU backend was not selected");
     auto rejected=[&](const Json::Value &v) {
         save(v); bool failed=false;
         try { load_rectify_config(path.string()); } catch(const std::exception &) {failed=true;}

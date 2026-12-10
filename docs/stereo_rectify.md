@@ -115,10 +115,10 @@ completion for existing downstream consumers. Frames are not gated on matching
 PTS; rectification does not synchronize independent camera captures. Bounded
 queues retain the newest available images and source restarts reconnect.
 
-This version uses OpenCV CPU remapping with precomputed maps. `backend` is
-`cpu`; unsupported names fail explicitly. No NVIDIA SDK is required. GPU
-backends remain future work and must match the reference geometry, including
-rational distortion, while preserving frame provenance.
+The default `"backend": "cpu"` uses OpenCV remapping with precomputed maps.
+Set `"backend": "gpu"` in the same rectifier JSON to use the OpenGL shader
+with the same calibration file, sockets, and color adjustment settings.
+GPU mode requires the GStreamer OpenGL plugins and a working OpenGL context.
 
 Tests cover calibration math/IO, static-target capture rejection, both eyes'
 pixel parity with OpenCV, padded rows, rational distortion, caps changes,

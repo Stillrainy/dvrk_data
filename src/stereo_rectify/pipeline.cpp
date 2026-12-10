@@ -15,8 +15,9 @@ RectifyConfig load_rectify_config(const std::string &path) {
         throw std::runtime_error("Cannot load stereo_rectify configuration");
     if (!root["calibration_file"].isString() || root["calibration_file"].asString().empty())
         throw std::runtime_error("calibration_file must name a stereo calibration YAML/JSON file");
-    if (root.get("backend", "cpu").asString() != "cpu")
-        throw std::runtime_error("Only the cpu rectification backend is available in this build");
+    const auto backend = root.get("backend", "cpu");
+    if (backend != Json::Value("cpu") && backend != Json::Value("gpu"))
+        throw std::runtime_error("backend must be 'cpu' or 'gpu'");
     const Json::Value &settings = root;
     const auto &camera = settings["camera"];
     if (root.isMember("camera") && !camera.isObject())
@@ -43,6 +44,7 @@ RectifyConfig load_rectify_config(const std::string &path) {
     if (camera.isMember("crop") || camera.isMember("alignment") || root.isMember("preserve_size"))
         throw std::runtime_error("Rectification uses calibrated geometry; crop, alignment shifts and preserve_size belong to stereo_alignment");
     RectifyConfig config;
+    config.backend = backend == Json::Value("gpu") ? RectifyBackend::Gpu : RectifyBackend::Cpu;
     config.streams = dvrk_data::Config::parse_app_config(root);
     auto calibration_path = std::filesystem::path(root["calibration_file"].asString());
     if (calibration_path.is_relative()) calibration_path = std::filesystem::absolute(path).parent_path() / calibration_path;
@@ -73,12 +75,23 @@ std::string build_rectify_pipeline(const RectifyConfig &config, cv::Size size) {
     const std::string right = "raw. " + queue + " ! videocrop left=" + std::to_string(size.width);
     auto branch = [&](const std::string &input, const std::string &eye,
                       const dvrk_data::ColorAdjustment &color) {
-        return input + " ! queue name=" + eye + "_input max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream"
-            " ! videoconvert ! videobalance brightness=" + std::to_string(color.brightness) +
-            " contrast=" + std::to_string(color.contrast) + " saturation=" + std::to_string(color.saturation) +
-            " hue=" + std::to_string(color.hue) +
-            " ! videoconvert ! video/x-raw,format=BGR ! dvrkrectify name=" + eye + "_rectify right-eye=" +
-            (eye == "right" ? "true" : "false") + " ! videoconvert ! video/x-raw,format=I420 ! " +
+        std::string branch = input + " ! queue name=" + eye +
+            "_input max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream";
+        if (config.backend == RectifyBackend::Cpu || color.brightness != 0.0 ||
+            color.contrast != 1.0 || color.saturation != 1.0 || color.hue != 0.0) {
+            branch += " ! videoconvert ! videobalance brightness=" + std::to_string(color.brightness) +
+                " contrast=" + std::to_string(color.contrast) + " saturation=" + std::to_string(color.saturation) +
+                " hue=" + std::to_string(color.hue);
+        }
+        if (config.backend == RectifyBackend::Gpu) {
+            branch += " ! glupload ! glcolorconvert ! glshader name=" + eye + "_rectify"
+                " ! glcolorconvert ! video/x-raw(memory:GLMemory),format=NV12"
+                " ! gldownload ! video/x-raw,format=NV12 ! videoconvert";
+        } else {
+            branch += " ! videoconvert ! video/x-raw,format=BGR ! dvrkrectify name=" + eye +
+                "_rectify right-eye=" + (eye == "right" ? "true" : "false") + " ! videoconvert";
+        }
+        return branch + " ! video/x-raw,format=I420 ! " +
             dvrk_video::LatestVideoMixers::sink(eye + "_cache") + " ";
     };
     pipeline += branch(left, "left", cfg.left_color) + branch(right, "right", cfg.right_color);
