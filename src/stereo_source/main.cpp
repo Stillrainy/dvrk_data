@@ -59,7 +59,6 @@ bool parse_arguments(int argc, char *argv[], CommandLineOptions &options) {
 GstPadProbeReturn source_timestamp_probe_cb(GstPad *pad,
                                             GstPadProbeInfo *info,
                                             gpointer user_data) {
-  (void)pad;
   if (!(info->type & GST_PAD_PROBE_TYPE_BUFFER)) {
     return GST_PAD_PROBE_OK;
   }
@@ -85,6 +84,16 @@ GstPadProbeReturn source_timestamp_probe_cb(GstPad *pad,
     if (!references.empty()) timestamps.right_reference_timestamps = references;
   }
   dc_buffer_set_frame_timestamps(buf, timestamps);
+
+  // deinterlace fields=all pushes both fields at once. Hold the early one until
+  // its PTS, at most one frame, so the latest-frame stages do not drop a field.
+  GstElement *queue = GST_ELEMENT(GST_PAD_PARENT(pad));
+  const GstClockTimeDiff early = GST_CLOCK_DIFF(
+      gst_element_get_current_running_time(queue), GST_BUFFER_PTS(buf));
+  if (GST_BUFFER_PTS_IS_VALID(buf) && GST_BUFFER_DURATION_IS_VALID(buf) &&
+      early > 0 && early <= GST_CLOCK_DIFF(0, GST_BUFFER_DURATION(buf))) {
+    g_usleep(GST_TIME_AS_USECONDS(early));
+  }
   return GST_PAD_PROBE_OK;
 }
 
